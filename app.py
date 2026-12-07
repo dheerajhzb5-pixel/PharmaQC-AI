@@ -10,6 +10,7 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+import time
 
 # ---------------- PAGE CONFIGURATION ----------------
 
@@ -33,6 +34,74 @@ st.write(
 )
 
 st.divider()
+# ---------------- GLOBAL PRODUCT INFORMATION ----------------
+
+st.subheader("📋 Global Product Information")
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    global_drug_name = st.text_input(
+        "Drug / Product Name",
+        placeholder="Example: Paracetamol Tablets",
+        key="global_drug_name"
+    )
+
+with col2:
+    global_batch_number = st.text_input(
+        "Batch Number",
+        placeholder="Example: PCM001",
+        key="global_batch_number"
+    )
+
+with col3:
+    global_product_strength = st.number_input(
+        "Product Strength (mg)",
+        min_value=0.01,
+        value=500.0,
+        step=0.01,
+        key="global_product_strength"
+    )
+
+st.divider()
+
+# ---------------- PRODUCT PROFILE CHANGE PROTECTION ----------------
+
+current_profile_signature = (
+    st.session_state.get("global_drug_name", "").strip(),
+    st.session_state.get("global_batch_number", "").strip(),
+    float(st.session_state.get("global_product_strength", 500.0))
+)
+
+previous_profile_signature = st.session_state.get("active_product_signature")
+
+if previous_profile_signature is not None and previous_profile_signature != current_profile_signature:
+    # Remove results belonging to the previous product or batch.
+    for result_key in (
+        "assay_result",
+        "dissolution_result",
+        "oos_oot_result",
+        "stability_result"
+    ):
+        st.session_state.pop(result_key, None)
+
+    # Clear report widget values so old results cannot remain visible.
+    for report_key in (
+        "report_drug_input", "report_batch_input", "report_strength_input",
+        "report_storage_input", "report_assay_input", "report_assay_lower_input",
+        "report_assay_upper_input", "report_assay_status_input",
+        "report_tablets_input", "report_dissolution_input", "report_sd_input",
+        "report_dissolution_status_input", "report_oos_input", "report_oot_input",
+        "report_initial_assay_input", "report_final_stability_input",
+        "report_retention_input", "report_stability_status_input"
+    ):
+        st.session_state.pop(report_key, None)
+
+    st.session_state.pop("report_loaded_profile_signature", None)
+    st.session_state.pop("report_loaded_storage_signature", None)
+    st.session_state.pop("report_loaded_results_signature", None)
+
+st.session_state["active_product_signature"] = current_profile_signature
 
 # ---------------- SIDEBAR ----------------
 
@@ -123,24 +192,17 @@ elif menu == "Assay Analysis":
 
     st.subheader("1. Product Information")
 
-    drug_name = st.text_input(
-        "Drug Name",
-        placeholder="Example: Paracetamol"
-    )
+    drug_name = st.session_state.get("global_drug_name", "").strip()
+    batch_number = st.session_state.get("global_batch_number", "").strip()
+    label_claim = float(st.session_state.get("global_product_strength", 500.0))
 
-    batch_number = st.text_input(
-        "Batch Number",
-        placeholder="Example: BATCH001"
-    )
-
-    label_claim = st.number_input(
-        "Label Claim (mg)",
-        min_value=0.01,
-        value=500.0
-    )
+    st.write("Drug / Product Name:", drug_name or "Not entered")
+    st.write("Batch Number:", batch_number or "Not entered")
+    st.write(f"Product Strength: {label_claim:.2f} mg")
 
     st.divider()
 
+    
     st.subheader("2. Analytical Data")
 
     col1, col2 = st.columns(2)
@@ -179,34 +241,34 @@ elif menu == "Assay Analysis":
             value=100.0
         )
 
+        standard_potency = st.number_input(
+            "Standard Potency (%)",
+            min_value=0.01,
+            value=99.5
+        )
+
         standard_dilution = st.number_input(
             "Standard Dilution Factor",
             min_value=0.01,
             value=10.0
         )
 
-    standard_potency = st.number_input(
-        "Standard Potency (%)",
-        min_value=0.01,
-        value=99.5
-    )
-
     st.divider()
 
+   
+   
     st.subheader("3. Assay Acceptance Limits")
 
-    col3, col4 = st.columns(2)
+    col1, col2 = st.columns(2)
 
-    with col3:
-
+    with col1:
         lower_limit = st.number_input(
             "Lower Assay Limit (%)",
             min_value=0.01,
             value=95.0
         )
 
-    with col4:
-
+    with col2:
         upper_limit = st.number_input(
             "Upper Assay Limit (%)",
             min_value=0.01,
@@ -214,11 +276,13 @@ elif menu == "Assay Analysis":
         )
 
     st.caption(
-        "Example limits only. Enter the limits specified by "
-        "the applicable approved product specification."
+        "Enter the acceptance limits specified in the "
+        "applicable approved product specification."
     )
 
     st.divider()
+
+
 
     if st.button("Calculate Assay", type="primary"):
 
@@ -288,6 +352,7 @@ elif menu == "Assay Analysis":
 
             # Save assay results for the Reports module
             st.session_state["assay_result"] = {
+                "completed_at": time.time(),
                 "drug_name": drug_name,
                 "batch_number": batch_number,
                 "label_claim": label_claim,
@@ -482,6 +547,20 @@ elif menu == "Dissolution Analysis":
                     "Mean Drug Release (%)": mean_release.values,
                     "SD (%)": sd_release.values
                 })
+                # Save dissolution results for QC reporting
+                st.session_state["dissolution_result"] = {
+                    "completed_at": time.time(),
+                    "drug_name": st.session_state.get("global_drug_name", "").strip(),
+                    "batch_number": st.session_state.get("global_batch_number", "").strip(),
+                    "product_strength": float(st.session_state.get("global_product_strength", 500.0)),
+                    "tablet_count": len(releases),
+                    "final_mean_release": round(float(mean_release.iloc[-1]), 2),
+                    "final_sd": round(float(sd_release.iloc[-1]), 2),
+                    "final_time": float(times[-1]),
+                    "status": "Calculated - Review Required"
+                }
+
+                st.success("Dissolution results saved for QC reporting.")
 
                 st.subheader("3. Dissolution Summary")
 
@@ -824,7 +903,29 @@ elif menu == "OOS / OOT Detection":
 
                     st.write("OOS Status:", oos_status)
                     st.write("OOT Status:", oot_status)
+                    # Save OOS/OOT results for QC reporting
+                    st.session_state["oos_oot_result"] = {
+                        "completed_at": time.time(),
+                        "drug_name": st.session_state.get("global_drug_name", "").strip(),
+                        "batch_number": st.session_state.get("global_batch_number", "").strip(),
+                        "product_strength": float(st.session_state.get("global_product_strength", 500.0)),
+                        "current_result": float(result),
+                        "lower_limit": float(lower),
+                        "upper_limit": float(upper),
+                        "oos_status": oos_status,
+                        "oot_status": oot_status,
+                        "historical_mean": (
+                            round(float(historical_mean), 2)
+                            if historical_mean is not None else None
+                        ),
+                        "historical_sd": (
+                            round(float(historical_sd), 2)
+                            if historical_sd is not None else None
+                        ),
+                        "threshold_sd": float(threshold)
+                    }
 
+                    st.success("OOS/OOT results saved for QC reporting.")
                     st.caption(
                         "These are preliminary screening outcomes. "
                         "They do not replace laboratory investigation, "
@@ -875,23 +976,19 @@ elif menu == "Stability Analysis":
     )
 
     st.info(
-        "Educational stability analysis model. Follow the "
+        "This is an educational stability analysis model. Follow the "
         "approved stability protocol and applicable guidelines "
         "for actual pharmaceutical studies."
     )
 
     st.subheader("1. Product and Study Information")
 
-    drug_name = st.text_input(
-        "Drug Name",
-        placeholder="Example: Paracetamol"
-    )
+    drug_name = st.session_state.get("global_drug_name", "").strip()
+    batch_number = st.session_state.get("global_batch_number", "").strip()
 
-    batch_number = st.text_input(
-        "Batch Number",
-        placeholder="Example: PCM001"
-    )
+    st.write("Drug / Product Name:", drug_name or "Not entered")
 
+    st.write("Batch Number:", batch_number or "Not entered")
     storage_condition = st.text_input(
         "Storage Condition",
         value="25°C / 60% RH"
@@ -918,29 +1015,27 @@ elif menu == "Stability Analysis":
 
     st.divider()
 
-    st.subheader("3. Assay Acceptance Limits")
+    st.subheader("3. Stability Acceptance Limits")
 
     col1, col2 = st.columns(2)
 
     with col1:
-
         lower_limit = st.number_input(
-            "Lower Assay Limit (%)",
+            "Lower Stability Assay Limit (%)",
             min_value=0.01,
             value=90.0
         )
 
     with col2:
-
         upper_limit = st.number_input(
-            "Upper Assay Limit (%)",
-            min_value=0.02,
+            "Upper Stability Assay Limit (%)",
+            min_value=0.01,
             value=110.0
         )
 
     st.caption(
-        "Illustrative limits only. Use the limits from the "
-        "approved product specification."
+        "Enter the acceptance limits specified in the "
+        "applicable approved stability protocol."
     )
 
     st.divider()
@@ -1090,7 +1185,30 @@ elif menu == "Stability Analysis":
                         "One or more assay observations are "
                         "outside the entered limits. Review required."
                     )
+                # Save stability results for QC reporting
+                overall_stability_status = (
+                    "Within Entered Limits"
+                    if all(
+                        lower_limit <= value <= upper_limit
+                        for value in y
+                    )
+                    else "Outside Entered Limits"
+                )
 
+                st.session_state["stability_result"] = {
+                    "completed_at": time.time(),
+                    "drug_name": drug_name,
+                    "batch_number": batch_number,
+                    "storage_condition": storage_condition,
+                    "initial_assay": round(float(initial_assay), 2),
+                    "final_assay": round(float(y[-1]), 2),
+                    "retention": round(float(retention[-1]), 2),
+                    "lower_limit": float(lower_limit),
+                    "upper_limit": float(upper_limit),
+                    "status": overall_stability_status
+                }
+
+                st.success("Stability results saved for QC reporting.")
                 st.divider()
 
                 # Stability trend graph
@@ -1195,6 +1313,11 @@ elif menu == "Reports":
         Table,
         TableStyle
     )
+    # Retrieve saved QC results from session state
+    assay_data = st.session_state.get("assay_result", {})
+    dissolution_data = st.session_state.get("dissolution_result", {})
+    oos_oot_data = st.session_state.get("oos_oot_result", {})
+    stability_data = st.session_state.get("stability_result", {})
 
     st.header("📊 Pharmaceutical QC Report Centre")
 
@@ -1204,12 +1327,83 @@ elif menu == "Reports":
     )
 
     st.info(
-        "Enter verified results from the individual QC modules. "
-        "This version uses manually entered summaries; automatic "
-        "integration will be added in a later development step."
+        "QC results are automatically retrieved from the individual "
+        "analysis modules when available. All values remain editable. "
+        "Verify every result against the original analytical records "
+        "before generating the report."
     )
 
+  
     st.subheader("1. Product Information")
+    
+    profile_signature = current_profile_signature
+
+    if st.session_state.get("report_loaded_profile_signature") != profile_signature:
+        st.session_state["report_drug_input"] = profile_signature[0]
+        st.session_state["report_batch_input"] = profile_signature[1]
+        st.session_state["report_strength_input"] = f"{profile_signature[2]:g} mg"
+        st.session_state["report_loaded_profile_signature"] = profile_signature
+
+    results_signature = (
+        assay_data.get("completed_at", 0),
+        dissolution_data.get("completed_at", 0),
+        oos_oot_data.get("completed_at", 0),
+        stability_data.get("completed_at", 0)
+    )
+
+    if st.session_state.get("report_loaded_results_signature") != results_signature:
+        assay_status = assay_data.get("status", "")
+        default_assay_status = (
+            "Within Limits" if assay_status == "Within Specified Limits"
+            else "Outside Limits" if assay_status == "Outside Specified Limits"
+            else "Not Evaluated"
+        )
+
+        dissolution_status = dissolution_data.get("status", "Not Evaluated")
+        if dissolution_status not in ("Not Evaluated", "Calculated - Review Required"):
+            dissolution_status = "Not Evaluated"
+
+        oos_status = oos_oot_data.get("oos_status", "Not Evaluated")
+        if oos_status not in ("Not Evaluated", "Within Specification", "Potential OOS"):
+            oos_status = "Not Evaluated"
+
+        oot_status = oos_oot_data.get("oot_status", "Not Evaluated")
+        if oot_status not in ("Not Evaluated", "No OOT Signal", "Potential OOT"):
+            oot_status = "Not Evaluated"
+
+        stability_status = stability_data.get("status", "Not Evaluated")
+        if stability_status not in (
+            "Not Evaluated", "Within Entered Limits",
+            "Outside Entered Limits", "Requires Review"
+        ):
+            stability_status = "Not Evaluated"
+
+        st.session_state["report_assay_input"] = float(assay_data.get("assay", 0.0))
+        st.session_state["report_assay_lower_input"] = float(assay_data.get("lower_limit", 95.0))
+        st.session_state["report_assay_upper_input"] = float(assay_data.get("upper_limit", 105.0))
+        st.session_state["report_assay_status_input"] = default_assay_status
+
+        st.session_state["report_tablets_input"] = int(dissolution_data.get("tablet_count", 0))
+        st.session_state["report_dissolution_input"] = float(dissolution_data.get("final_mean_release", 0.0))
+        st.session_state["report_sd_input"] = float(dissolution_data.get("final_sd", 0.0))
+        st.session_state["report_dissolution_status_input"] = dissolution_status
+
+        st.session_state["report_oos_input"] = oos_status
+        st.session_state["report_oot_input"] = oot_status
+
+        st.session_state["report_initial_assay_input"] = float(stability_data.get("initial_assay", 0.0))
+        st.session_state["report_final_stability_input"] = float(stability_data.get("final_assay", 0.0))
+        st.session_state["report_retention_input"] = float(stability_data.get("retention", 0.0))
+        st.session_state["report_stability_status_input"] = stability_status
+
+        st.session_state["report_loaded_results_signature"] = results_signature
+
+    stability_signature = stability_data.get("completed_at", 0)
+    if st.session_state.get("report_loaded_storage_signature") != stability_signature:
+        st.session_state["report_storage_input"] = stability_data.get(
+            "storage_condition", "25°C / 60% RH"
+        )
+        st.session_state["report_loaded_storage_signature"] = stability_signature
 
     col1, col2 = st.columns(2)
 
@@ -1217,19 +1411,21 @@ elif menu == "Reports":
 
         report_drug = st.text_input(
             "Drug / Product Name",
+            key="report_drug_input",
             placeholder="Example: Paracetamol Tablets"
         )
 
         report_batch = st.text_input(
             "Batch Number",
+            key="report_batch_input",
             placeholder="Example: PCM001"
         )
 
         report_strength = st.text_input(
             "Product Strength",
+            key="report_strength_input",
             placeholder="Example: 500 mg"
-        )
-
+        )    
     with col2:
 
         report_analyst = st.text_input(
@@ -1243,11 +1439,12 @@ elif menu == "Reports":
 
         report_storage = st.text_input(
             "Storage Condition",
-            value="25°C / 60% RH"
+            key="report_storage_input"
         )
 
     st.divider()
 
+   
     st.subheader("2. Assay Analysis Summary")
 
     col3, col4 = st.columns(2)
@@ -1256,29 +1453,37 @@ elif menu == "Reports":
 
         report_assay = st.number_input(
             "Assay Result (%)",
-            value=97.51
+            key="report_assay_input"
         )
 
         report_assay_lower = st.number_input(
             "Assay Lower Limit (%)",
-            value=95.0
+            key="report_assay_lower_input"
         )
 
     with col4:
 
         report_assay_upper = st.number_input(
             "Assay Upper Limit (%)",
-            value=105.0
+            key="report_assay_upper_input"
         )
+
+    
+        assay_status_options = [
+            "Within Limits",
+            "Outside Limits",
+            "Not Evaluated"
+        ]
 
         report_assay_status = st.selectbox(
             "Assay Screening Status",
-            ["Within Limits", "Outside Limits", "Not Evaluated"]
+            assay_status_options,
+            key="report_assay_status_input"
         )
-
+   
     st.divider()
 
-    st.subheader("3. Dissolution Analysis Summary")
+    st.subheader("3. Dissolution Summary")
 
     col5, col6 = st.columns(2)
 
@@ -1287,58 +1492,86 @@ elif menu == "Reports":
         report_tablets = st.number_input(
             "Number of Tablets",
             min_value=0,
-            max_value=12,
-            value=6
+            step=1,
+            key="report_tablets_input"
         )
 
         report_dissolution = st.number_input(
-            "Final Mean Drug Release (%)",
-            value=95.50
+            "Final Mean Dissolution (%)",
+            min_value=0.0,
+            format="%.2f",
+            key="report_dissolution_input"
         )
 
     with col6:
 
         report_sd = st.number_input(
-            "Final Dissolution SD (%)",
+            "Final Standard Deviation",
             min_value=0.0,
-            value=1.05
+            format="%.2f",
+            key="report_sd_input"
         )
 
+        dissolution_status_options = [
+            "Not Evaluated",
+            "Calculated - Review Required"
+        ]
+
         report_dissolution_status = st.selectbox(
-            "Dissolution Review Status",
-            ["Not Evaluated", "Reviewed", "Requires Review"]
+            "Dissolution Screening Status",
+            dissolution_status_options,
+            key="report_dissolution_status_input"
         )
+
+    st.caption(
+        "Dissolution results are automatically retrieved when available. "
+        "Review them against the approved dissolution specification."
+    )
 
     st.divider()
 
+
+   
+   
     st.subheader("4. OOS / OOT Screening Summary")
 
     col7, col8 = st.columns(2)
+
+    oos_status_options = [
+        "Not Evaluated",
+        "Within Specification",
+        "Potential OOS"
+    ]
 
     with col7:
 
         report_oos = st.selectbox(
             "OOS Screening",
-            [
-                "Not Evaluated",
-                "Within Specification",
-                "Potential OOS"
-            ]
+            oos_status_options,
+            key="report_oos_input"
         )
+
+    oot_status_options = [
+        "Not Evaluated",
+        "No OOT Signal",
+        "Potential OOT"
+    ]
 
     with col8:
 
         report_oot = st.selectbox(
             "OOT Screening",
-            [
-                "Not Evaluated",
-                "No OOT Signal",
-                "Potential OOT"
-            ]
+            oot_status_options,
+            key="report_oot_input"
         )
+
+
 
     st.divider()
 
+  
+   
+    
     st.subheader("5. Stability Analysis Summary")
 
     col9, col10 = st.columns(2)
@@ -1347,29 +1580,32 @@ elif menu == "Reports":
 
         report_initial_assay = st.number_input(
             "Initial Assay (%)",
-            value=100.0
+            key="report_initial_assay_input"
         )
 
         report_final_stability = st.number_input(
             "Final Stability Assay (%)",
-            value=96.0
+            key="report_final_stability_input"
         )
 
     with col10:
 
         report_retention = st.number_input(
             "Final Assay Retention (%)",
-            value=96.0
+            key="report_retention_input"
         )
+
+        stability_status_options = [
+            "Not Evaluated",
+            "Within Entered Limits",
+            "Outside Entered Limits",
+            "Requires Review"
+        ]
 
         report_stability_status = st.selectbox(
             "Stability Review Status",
-            [
-                "Not Evaluated",
-                "Within Entered Limits",
-                "Outside Entered Limits",
-                "Requires Review"
-            ]
+            stability_status_options,
+            key="report_stability_status_input"
         )
 
     st.divider()
@@ -1684,6 +1920,7 @@ elif menu == "About":
 
 st.divider()
 
+
 st.caption(
     "PharmaQC AI | Developed by Dheeraj Kumar | Version 1.0"
 )
@@ -1691,4 +1928,5 @@ st.caption(
 st.caption(
     "Educational prototype. Not validated for GMP release decisions."
 )
+
 
